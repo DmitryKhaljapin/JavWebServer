@@ -129,3 +129,8 @@ ul li:hover {
 .modal-close:hover {
     color: #bf360c;
 }
+
+img {
+max-width: 800px;
+
+}

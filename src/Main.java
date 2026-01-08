@@ -18,7 +18,7 @@ void main() throws IOException {
         ++connectionCount;
 
         Response response = new Response(clientSocket);
-        response.sendResponse(startLine.get("path"));
+        response.send(startLine.get("path"));
 
         clientSocket.close();
     }

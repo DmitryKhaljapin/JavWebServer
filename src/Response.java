@@ -1,11 +1,7 @@
-import java.io.File;
-import java.io.FileNotFoundException;
-import java.io.IOException;
-import java.io.OutputStreamWriter;
+import java.io.*;
 import java.net.Socket;
 import java.nio.file.Files;
 import java.nio.file.Paths;
-import java.util.HashMap;
 import java.util.Scanner;
 
 import utils.Headers;
@@ -17,15 +13,18 @@ public class Response {
         this.socket = socket;
     }
 
-    private HashMap<String, String> getBody(String path) throws FileNotFoundException {
+    private void resolvePath(String path) {
         String filePath;
 
-        if (path.equals("/")) filePath = "src/index.html";
+        if (path.equals("/")) filePath = "src/index.html"; // fix this
         else filePath = "src/" + path;
 
         File file = new File(filePath);
 
-        if (!file.exists()) return null;
+        if (!file.exists()) {
+            this.sendEmptyResponse();
+            return;
+        }
 
         String contentType;
         try {
@@ -34,9 +33,42 @@ public class Response {
             throw new RuntimeException(e);
         }
 
-        if (contentType == null) return null;
+        if (contentType == null) {
+            this.sendEmptyResponse();
+            return;
+        }
 
-        Scanner reader = new Scanner(file);
+        if (
+                contentType.equals("text/html")
+                || contentType.equals("text/css")
+                || contentType.equals("application/javascript")
+        )  { // fix it
+            this.sendTextResponse(file, contentType);
+        }
+        else {
+            this.sendBinaryResponse(file, contentType);
+        }
+
+    }
+
+    private void sendEmptyResponse() {
+        try {
+            ResponseSender responseSender = new ResponseSender(this.socket.getOutputStream());
+            responseSender.sendText(new Headers(), "");
+        } catch (IOException e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    private final void sendTextResponse(File file, String contentType) {
+        Scanner reader = null;
+
+        try {
+            reader = new Scanner(file);
+        } catch (FileNotFoundException e) {
+            throw new RuntimeException(e);
+        }
+
         StringBuilder body = new StringBuilder();
 
         while(reader.hasNextLine()) {
@@ -46,41 +78,39 @@ public class Response {
 
         long contentLength = body.length();
 
-        HashMap<String, String> bodyData = new HashMap<String, String>();
-        bodyData.put("contentType", contentType);
-        bodyData.put("contentLength", String.valueOf(contentLength));
-        bodyData.put("content", body.toString());
+        Headers headers = new Headers(200, contentType, String.valueOf(contentLength));
 
-        return bodyData;
-    }
-
-    private String getResponse(String path) throws FileNotFoundException {
-        StringBuilder response = new StringBuilder();
-
-        HashMap<String, String> body = this.getBody(path);
-
-        if (body == null) {
-            String headers = new Headers().toString();
-            response.append(headers);
-
-            return response.toString();
+        try {
+            ResponseSender responseSender = new ResponseSender(this.socket.getOutputStream());
+            responseSender.sendText(headers, body.toString());
+        } catch (IOException e) {
+            throw new RuntimeException(e);
         }
 
-        String headers = new Headers(200, body.get("contentType"), body.get("contentLength")).toString();
-
-        response.append(headers);
-        response.append(body.get("content"));
-
-        return response.toString();
     }
 
-    public final void sendResponse(String path) throws IOException {
-        OutputStreamWriter writer = new OutputStreamWriter(this.socket.getOutputStream());
+    private void sendBinaryResponse(File file, String contentType) {
+        byte[] body;
 
-        String response = this.getResponse(path);
+        try {
+            body = Files.readAllBytes(file.toPath());
+        } catch (IOException e) {
+            throw new RuntimeException(e);
+        }
 
-        writer.write(response);
-        writer.flush();
-        writer.close();
+        Headers headers = new Headers(200, contentType, String.valueOf(body.length));
+
+        try {
+            ResponseSender responseSender = new ResponseSender(this.socket.getOutputStream());
+            responseSender.sendBinary(headers, body);
+        } catch (IOException e) {
+            throw new RuntimeException(e);
+        }
+
     }
+
+    public void send(String uri) {
+        this.resolvePath(uri);
+    }
+
 }
